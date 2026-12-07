@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Багаж таних — 30 багажийн камер таних систем</title>
+<meta name="description" content="Камераараа 30 төрлийн гар багажийг таниулж, нэр, зориулалт, аюулгүй ажиллагааны мэдээллийг харна.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="#top"><span class="mark">▣</span> Багаж таних</a>
+  <nav>
+    <a href="#demo">Таних</a>
+    <a href="#catalog">Лавлах</a>
+    <a href="#about">Тухай</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <p class="eyebrow">Computer Vision · YOLO</p>
+    <h1>30 төрлийн багажийг <em>камераараа</em> таниул</h1>
+    <p class="lead">Багажаа камерт үзүүлэхэд нэр, зориулалт, материал, аюулгүй ажиллагааны мэдээллийг шууд харуулна. Дүрс таны төхөөрөмж дээр л боловсруулагдана, хаана ч илгээгдэхгүй.</p>
+    <div class="cta">
+      <a class="btn primary" href="#demo">Камер асаах</a>
+      <a class="btn" href="#catalog">Багажийн лавлах</a>
+    </div>
+    <ul class="stats" id="stats" aria-label="Тоон мэдээлэл"></ul>
+  </section>
+
+  <section id="demo" class="panel">
+    <h2>Камераар таних</h2>
+    <div class="demo">
+      <div class="cam">
+        <div class="stage" id="stage">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <div class="empty" id="empty">Камер асаагаагүй байна.<br>«Камер асаах» товчийг дарна уу.</div>
+        </div>
+        <div class="controls">
+          <button id="btnCam" class="btn primary">Камер асаах</button>
+          <button id="btnFlip" class="btn" title="Урд/хойд камер солих">Камер солих</button>
+          <label class="btn file">Зураг сонгох<input id="file" type="file" accept="image/*"></label>
+          <label class="conf">Итгэлийн хязгаар <output id="confVal">50%</output>
+            <input id="conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5">
+          </label>
+        </div>
+        <p id="status" class="status" role="status"></p>
+        <div id="chips" class="chips" aria-live="polite"></div>
+      </div>
+      <aside class="info" aria-live="polite">
+        <div id="card"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="catalog" class="panel">
+    <h2>Багажийн лавлах</h2>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Багаж хайх…" aria-label="Багаж хайх">
+      <div id="cats" class="cats" role="group" aria-label="Ангилал"></div>
+    </div>
+    <ul id="grid" class="grid"></ul>
+  </section>
+
+  <section id="about" class="panel">
+    <h2>Хэрхэн ажилладаг вэ</h2>
+    <ol class="steps">
+      <li><b>Өгөгдөл.</b> 30 багажийн нэр, зориулалт, аюулгүй ажиллагааны мэдээллийг Excel-ээс CSV болгосон.</li>
+      <li><b>Зураг.</b> Багаж бүрийн зургийг цуглуулж, хүрээлж шошголсон.</li>
+      <li><b>Сургалт.</b> YOLO загварыг 30 ангиллаар сургасан.</li>
+      <li><b>Таних.</b> Загвар браузер дотор ONNX хэлбэрээр ажиллаж, камерын дүрснээс багажийг олно.</li>
+    </ol>
+    <p class="note">Загвар зөвхөн сургасан 30 багажийг таньдаг. Төстэй багажуудыг (халив, хаазан, хөрөө) андуурч болзошгүй тул сайн гэрэлтэй газар, багажаа бүтнээр нь харуулна уу.</p>
+  </section>
+</main>
+
+<footer>Багаж таних · сургалтын төсөл</footer>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <button id="dlgClose" class="close" aria-label="Хаах">×</button>
+  <div id="dlgBody"></div>
+</dialog>
+
+<script src="detector.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
