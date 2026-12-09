@@ -154,6 +154,22 @@ async function loop() {
     } else await new Promise(r => setTimeout(r, 50));
   }
 }
+
+/* ---------- Google Sheet-д бүртгэх (зөвхөн оруулсан зураг) ---------- */
+async function logUpload(file, img, dets) {
+  const url = window.SHEET_URL;
+  if (!url || !$("consent").checked) return;
+  try {
+    const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const top = dets[0], t = top ? TOOLS[top.cls] : null;
+    const payload = { time: new Date().toISOString(), filename: file.name, tool_id: t ? t.id : "", tool_name: t ? t.name_mn : "(илрээгүй)",
+      score: top ? Math.round(top.score * 100) : "", image: c.toDataURL("image/jpeg", 0.8) };
+    await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
+  } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
+}
+
 async function fromFile(file) {
   if (!file) return;
   if (!session) { setStatus("Загвар олдсонгүй тул таних боломжгүй (README-г үзнэ үү).", "warn"); return; }
@@ -166,6 +182,7 @@ async function fromFile(file) {
   try {
     const dets = await infer(img, img.naturalWidth, img.naturalHeight);
     drawBoxes(ctx, W, H, dets); pinned = null; hist.length = 0; showResult(dets);
+    logUpload(file, img, dets);
     setStatus(dets.length ? "" : "Багаж илрээгүй. Итгэлийн хязгаарыг бууруулж үзнэ үү.");
   } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); }
   URL.revokeObjectURL(img.src);
