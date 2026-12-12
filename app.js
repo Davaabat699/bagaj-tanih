@@ -155,17 +155,16 @@ async function loop() {
   }
 }
 
-/* ---------- Google Sheet-д бүртгэх (зөвхөн оруулсан зураг) ---------- */
+/* ---------- Google Sheet-д бүртгэх (зураг биш, зөвхөн таньсан багажийн мэдээлэл) ---------- */
 async function logUpload(file, img, dets) {
   const url = window.SHEET_URL;
   if (!url || !$("consent").checked) return;
   try {
-    const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     const top = dets[0], t = top ? TOOLS[top.cls] : null;
-    const payload = { time: new Date().toISOString(), filename: file.name, tool_id: t ? t.id : "", tool_name: t ? t.name_mn : "(илрээгүй)",
-      score: top ? Math.round(top.score * 100) : "", image: c.toDataURL("image/jpeg", 0.8) };
+    const payload = { time: new Date().toISOString(),
+      tool_id: t ? t.id : "", tool_name: t ? t.name_mn : "(илрээгүй)",
+      category: t ? t.category_mn : "", purpose: t ? t.purpose : "",
+      score: top ? Math.round(top.score * 100) : "" };
     await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
   } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
 }
