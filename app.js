@@ -161,10 +161,12 @@ async function logUpload(file, img, dets) {
   if (!url || !$("consent").checked) return;
   try {
     const top = dets[0], t = top ? TOOLS[top.cls] : null;
-    const payload = { time: new Date().toISOString(),
-      tool_id: t ? t.id : "", tool_name: t ? t.name_mn : "(илрээгүй)",
-      category: t ? t.category_mn : "", purpose: t ? t.purpose : "",
-      score: top ? Math.round(top.score * 100) : "" };
+    // Улаанбаатарын цагаар: "2026-12-12 16:51"
+    const [date, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ulaanbaatar", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).split(" ");
+    const payload = { date, time, toolId: t ? t.id : "", toolName: t ? t.name_mn : "(илрээгүй)", category: t ? t.category_mn : "",
+      safety: t ? t.safety : "", source: "Вэб", observation: t ? t.purpose : "" };
+    if (top) payload.confidence = Math.round(top.score * 100);
     await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
   } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
 }
