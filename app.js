@@ -135,7 +135,7 @@ async function startCam() {
   $("btnCam").textContent = "Камер зогсоох"; setStatus(""); running = true; loop();
 }
 function stopCam() {
-  running = false; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+  running = false; stable = { cls: -1, n: 0 }; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
   $("video").srcObject = null; $("stage").classList.remove("live"); $("btnCam").textContent = "Камер асаах";
   const c = $("overlay"); c.getContext("2d").clearRect(0, 0, c.width, c.height);
 }
@@ -147,7 +147,7 @@ async function loop() {
       try {
         const dets = await infer(v, v.videoWidth, v.videoHeight);
         c.width = v.videoWidth; c.height = v.videoHeight; ctx.clearRect(0, 0, c.width, c.height);
-        drawBoxes(ctx, c.width, c.height, dets); showResult(dets);
+        drawBoxes(ctx, c.width, c.height, dets); showResult(dets); maybeLogCamera(dets);
         setStatus(dets.length ? "" : "Багаж илрээгүй. Багажаа камерт ойртуулж, тод гэрэлд үзүүлнэ үү.");
       } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); running = false; break; }
       const dt = performance.now() - t0; if (dt < 80) await new Promise(r => setTimeout(r, 80 - dt));
@@ -156,7 +156,7 @@ async function loop() {
 }
 
 /* ---------- Google Sheet-д бүртгэх (зураг биш, зөвхөн таньсан багажийн мэдээлэл) ---------- */
-async function logUpload(file, img, dets) {
+async function sendLog(dets) {
   const url = window.SHEET_URL;
   if (!url || !$("consent").checked) return;
   try {
@@ -171,6 +171,20 @@ async function logUpload(file, img, dets) {
   } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
 }
 
+
+/* Камераар: нэг багаж ~5 фрейм дараалан тогтвортой илрэхэд бүртгэнэ, ижил багажийг 30 секундэд нэг л удаа */
+let stable = { cls: -1, n: 0 };
+const lastLogged = {};
+function maybeLogCamera(dets) {
+  const top = dets[0];
+  if (!top) { stable = { cls: -1, n: 0 }; return; }
+  if (stable.cls === top.cls) stable.n++; else stable = { cls: top.cls, n: 1 };
+  if (stable.n >= 5) {
+    const now = Date.now();
+    if (!lastLogged[top.cls] || now - lastLogged[top.cls] > 30000) { lastLogged[top.cls] = now; sendLog(dets); }
+  }
+}
+
 async function fromFile(file) {
   if (!file) return;
   if (!session) { setStatus("Загвар олдсонгүй тул таних боломжгүй (README-г үзнэ үү).", "warn"); return; }
@@ -183,7 +197,7 @@ async function fromFile(file) {
   try {
     const dets = await infer(img, img.naturalWidth, img.naturalHeight);
     drawBoxes(ctx, W, H, dets); pinned = null; hist.length = 0; showResult(dets);
-    logUpload(file, img, dets);
+    sendLog(dets);
     setStatus(dets.length ? "" : "Багаж илрээгүй. Итгэлийн хязгаарыг бууруулж үзнэ үү.");
   } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); }
   URL.revokeObjectURL(img.src);
