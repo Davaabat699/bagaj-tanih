@@ -114,7 +114,7 @@ async function infer(src, sw, sh, minConf) {
 }
 
 /* ---------- Харуулах ---------- */
-const OTHER_MIN = 0.15;      // босгоос доош ч гэсэн энэ оноотой "багаж шиг" зүйл байвал «Өөр багаж», үгүй бол «Багаж танигдсангүй»
+const OTHER_MIN = 0.25;      // босгоос доош ч гэсэн энэ оноотой "багаж шиг" зүйл байвал «Өөр багаж», үгүй бол «Багаж танигдсангүй»
 function drawTag(ctx, W, x, y, label) {
   const fs = Math.round(Math.max(14, W / 45));
   ctx.font = `bold ${fs}px system-ui, sans-serif`; ctx.textBaseline = "top";
@@ -138,8 +138,15 @@ function drawBlurred(ctx, src, W, H, live) {
   ctx.fillStyle = "rgba(10,9,5,0.5)"; ctx.fillRect(0, 0, W, H);
 }
 /* Таньсан НЭГ багажийн хэсгийг л тод үлдээж, шар хүрээ, гэрлээр тодруулна */
-function drawFocused(ctx, src, srcW, srcH, W, H, d) {
-  const t = TOOLS[d.cls]; if (!t) return;
+const MAX_FOCUS = 0.78;   // загвар бүх зургийг хамарсан хайрцаг өгвөл тод хэсгийг голын 78%-д багтааж, ар тал нь бүдэг харагдана
+function focusBox(d) {
+  let { x1, y1, x2, y2 } = d, w = x2 - x1, h = y2 - y1;
+  if (w > MAX_FOCUS) { const m = (x1 + x2) / 2; x1 = m - MAX_FOCUS / 2; x2 = m + MAX_FOCUS / 2; }
+  if (h > MAX_FOCUS) { const m = (y1 + y2) / 2; y1 = m - MAX_FOCUS / 2; y2 = m + MAX_FOCUS / 2; }
+  return { cls: d.cls, score: d.score, x1, y1, x2, y2 };
+}
+function drawFocused(ctx, src, srcW, srcH, W, H, d0) {
+  const d = focusBox(d0), t = TOOLS[d.cls]; if (!t) return;
   const pad = 0.015, kx = srcW / W, ky = srcH / H;
   const x1 = Math.max(0, (d.x1 - pad) * W), y1 = Math.max(0, (d.y1 - pad) * H);
   const x2 = Math.min(W, (d.x2 + pad) * W), y2 = Math.min(H, (d.y2 + pad) * H), w = x2 - x1, h = y2 - y1;
@@ -200,30 +207,49 @@ async function startCam() {
   $("btnCam").textContent = "Камер зогсоох"; setStatus(""); running = true; loop();
 }
 function stopCam() {
-  running = false; stable = { cls: -1, n: 0 }; state = { kind: null, t: 0 }; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+  running = false; cand = { key: null, t: 0 }; lastLoggedKey = null; latest = null; shownKey = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
   $("video").srcObject = null; $("stage").classList.remove("live"); $("btnCam").textContent = "Камер асаах";
   const c = $("overlay"); c.getContext("2d").clearRect(0, 0, c.width, c.height);
 }
+let latest = null, latestT = 0, shownKey = null, shownT = 0, renderBox = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* Таних давталт (удаан, тус тусдаа) ба зурах давталт (rAF, жигд) тусдаа ажиллана — тиймээс дүрс гацахгүй */
 async function loop() {
-  const v = $("video"), c = $("overlay"), ctx = c.getContext("2d");
+  const v = $("video");
+  renderLoop();
   while (running) {
     if (v.readyState >= 2) {
       const t0 = performance.now();
       try {
-        const vw = v.videoWidth, vh = v.videoHeight;
-        const cls = classify(await infer(v, vw, vh, 0.05));
-        c.width = vw; c.height = vh; ctx.clearRect(0, 0, vw, vh);
+        const cls = classify(await infer(v, v.videoWidth, v.videoHeight, 0.05));
+        if (!running) break;
+        latest = cls; latestT = performance.now();
         const dwell = trackLog(cls);
-        if (cls.kind === "tool") {   // зөвхөн хамгийн итгэлтэй НЭГ багажийг тод үлдээж, ар талыг бүдгэрүүлнэ
-          drawBlurred(ctx, v, vw, vh, true); drawFocused(ctx, v, vw, vh, vw, vh, cls.dets[0]);
-          showResult(cls.dets); setStatus("");
-        } else if (dwell >= 1000) {
-          showUnknown(cls.kind, cls.near); setStatus(KIND_LABEL[cls.kind] + ".");
-        }
+        const key = cls.kind === "tool" ? "t" + cls.dets[0].cls : cls.kind;
+        if (cls.kind === "tool") {
+          if (key !== shownKey || performance.now() - shownT > 500) { shownKey = key; shownT = performance.now(); showResult(cls.dets); setStatus(""); }
+        } else if (dwell >= 1000 && key !== shownKey) { shownKey = key; showUnknown(cls.kind, cls.near); setStatus(KIND_LABEL[cls.kind] + "."); }
       } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); running = false; break; }
-      const dt = performance.now() - t0; if (dt < 80) await new Promise(r => setTimeout(r, 80 - dt));
-    } else await new Promise(r => setTimeout(r, 50));
+      const dt = performance.now() - t0; if (dt < 60) await sleep(60 - dt);
+    } else await sleep(50);
   }
+}
+function renderLoop() {
+  const v = $("video"), c = $("overlay"), ctx = c.getContext("2d");
+  const frame = () => {
+    if (!running) return;
+    requestAnimationFrame(frame);
+    if (v.readyState < 2) return;
+    const vw = v.videoWidth, vh = v.videoHeight, W = Math.min(vw, 640), H = Math.round(vh * W / vw);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    if (latest && latest.kind === "tool" && performance.now() - latestT < 700) {
+      const t = latest.dets[0];
+      if (!renderBox || renderBox.cls !== t.cls) renderBox = { ...t };
+      else for (const k of ["x1", "y1", "x2", "y2", "score"]) renderBox[k] += (t[k] - renderBox[k]) * 0.4;
+      drawBlurred(ctx, v, W, H, true); drawFocused(ctx, v, vw, vh, W, H, renderBox);
+    } else { renderBox = null; ctx.clearRect(0, 0, W, H); }
+  };
+  requestAnimationFrame(frame);
 }
 
 /* ---------- Google Sheet-д бүртгэх (зураг биш, зөвхөн текст мэдээлэл) ---------- */
@@ -244,25 +270,18 @@ async function sendLog(dets, opt = {}) {
   } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
 }
 
-/* Камераар бүртгэх дүрэм:
-   - таньсан багаж: тогтвортой (2+ фрейм) харагдаж байхад 2 секунд тутамд нэг мөр
-   - «Өөр багаж» / «Багаж танигдсангүй»: 2 секунд тогтвортой байвал, багаж таних хүртэл нийт НЭГ л удаа */
-const LOG_EVERY_MS = 2000, UNKNOWN_AFTER_MS = 2000;
-let stable = { cls: -1, n: 0 }, state = { kind: null, t: 0 }, episode = { other: false, none: false };
-const lastLogged = {};
+/* Камераар бүртгэх дүрэм: үр дүн (тухайн багаж / «Өөр багаж» / «Багаж танигдсангүй») 2 секунд тогтвортой байвал
+   нэг мөр бичнэ. Дараагийн мөр нь зөвхөн үр дүн ӨӨРЧЛӨГДӨХӨД л орно (ижил багажийг удаан харуулахад давтахгүй). */
+const LOG_AFTER_MS = 2000;
+let cand = { key: null, t: 0 }, lastLoggedKey = null;
 function trackLog(c) {
-  const now = Date.now();
-  if (c.kind !== state.kind) state = { kind: c.kind, t: now };
-  if (c.kind === "tool") {
-    episode = { other: false, none: false };
-    const top = c.dets[0];
-    if (stable.cls === top.cls) stable.n++; else stable = { cls: top.cls, n: 1 };
-    if (stable.n >= 2 && (!lastLogged[top.cls] || now - lastLogged[top.cls] >= LOG_EVERY_MS)) { lastLogged[top.cls] = now; sendLog(c.dets); }
-  } else {
-    stable = { cls: -1, n: 0 };
-    if (!episode[c.kind] && now - state.t >= UNKNOWN_AFTER_MS) { episode[c.kind] = true; sendLog([], { kind: c.kind, near: c.near }); }
+  const now = Date.now(), key = c.kind === "tool" ? "t" + c.dets[0].cls : c.kind;
+  if (key !== cand.key) cand = { key, t: now };
+  if (now - cand.t >= LOG_AFTER_MS && key !== lastLoggedKey) {
+    lastLoggedKey = key;
+    if (c.kind === "tool") sendLog(c.dets); else sendLog([], { kind: c.kind, near: c.near });
   }
-  return now - state.t;
+  return now - cand.t;
 }
 
 async function fromFile(file) {
