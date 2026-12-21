@@ -284,9 +284,5 @@ $("file").onchange = e => { fromFile(e.target.files[0]); e.target.value = ""; };
 $("conf").oninput = e => { $("confVal").textContent = Math.round(e.target.value * 100) + "%"; };
 (async () => {
   TOOLS = await (await fetch("tools.json")).json();
-  try {   // names.json дахь шинэ нэрс tools.json-ийн нэрийг солино (вэб болон Google Sheet-д хоёуланд нь хэрэглэгдэнэ)
-    const r = await fetch("names.json", { cache: "no-cache" });
-    if (r.ok) { const nm = await r.json(); TOOLS.forEach(t => { const v = nm[String(t.id)]; if (typeof v === "string" && v.trim()) t.name_mn = v.trim(); }); }
-  } catch (_) { /* names.json байхгүй бол анхны нэрээр */ }
   initCatalog(); showInCard(null); loadModel();
 })();
