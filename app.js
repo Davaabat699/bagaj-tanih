@@ -114,7 +114,6 @@ async function infer(src, sw, sh, minConf) {
 }
 
 /* ---------- Харуулах ---------- */
-const OTHER_MIN = 0.25;      // босгоос доош ч гэсэн энэ оноотой "багаж шиг" зүйл байвал «Өөр багаж», үгүй бол «Багаж танигдсангүй»
 function drawTag(ctx, W, x, y, label) {
   const fs = Math.round(Math.max(14, W / 45));
   ctx.font = `bold ${fs}px system-ui, sans-serif`; ctx.textBaseline = "top";
@@ -153,6 +152,7 @@ function drawFocused(ctx, src, srcW, srcH, W, H, d0) {
   if (w < 4 || h < 4) return;
   ctx.save(); ctx.shadowColor = "rgba(255,211,51,0.95)"; ctx.shadowBlur = Math.max(14, W / 45);
   ctx.fillStyle = "#000"; ctx.fillRect(x1, y1, w, h); ctx.restore();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(src, x1 * kx, y1 * ky, w * kx, h * ky, x1, y1, w, h);
   ctx.lineWidth = Math.max(3, W / 240); ctx.strokeStyle = "#ffd333"; ctx.strokeRect(x1, y1, w, h);
   drawTag(ctx, W, x1, y1, `${t.name_mn} ${Math.round(d.score * 100)}%`);
@@ -161,21 +161,18 @@ function drawUnknownBadge(ctx, W, H, text) {
   ctx.fillStyle = "rgba(10,9,5,0.35)"; ctx.fillRect(0, 0, W, H);
   drawTag(ctx, W, 16, 16 + Math.round(Math.max(14, W / 45)) + 8, text);
 }
-/* Үр дүнг 3 ангилна: tool (таньсан) / other (өөр багаж байж магадгүй) / none (багаж танигдсангүй) */
+/* Үр дүнг 2 ангилна: tool (датасетийн 30 багажийн нэг таньсан) / none (багаж танигдсангүй) */
 function classify(all) {
   const thr = +$("conf").value, dets = all.filter(d => d.score >= thr);
   if (dets.length) return { kind: "tool", dets, near: all[0] };
-  return { kind: all[0] && all[0].score >= OTHER_MIN ? "other" : "none", dets: [], near: all[0] };
+  return { kind: "none", dets: [] };
 }
-const KIND_LABEL = { other: "Өөр багаж", none: "Багаж танигдсангүй" };
-function showUnknown(kind, near) {
+const KIND_LABEL = { none: "Багаж танигдсангүй" };
+const NONE_TEXT = "Энэ нь манай датасетэд оруулсан 30 багажийн аль нь ч биш, эсвэл тод харагдсангүй.";
+function showUnknown() {
   $("chips").innerHTML = ""; pinned = null; hist.length = 0;
-  const nearTxt = near && TOOLS[near.cls] ? `<p class="en">Хамгийн ойр таамаг: ${esc(TOOLS[near.cls].name_mn)} ${Math.round(near.score * 100)}%</p>` : "";
-  $("card").innerHTML = kind === "other"
-    ? `<div class="card unknown"><span class="tag">Өөр багаж</span><h3>Өөр багаж</h3>
-       <p>Энэ нь манай датасетийн 30 багажид ороогүй өөр багаж байж магадгүй.</p>${nearTxt}</div>`
-    : `<div class="card unknown"><span class="tag">Танигдсангүй</span><h3>Багаж танигдсангүй</h3>
-       <p>Багаж биш эсвэл тод харагдсангүй. Багажаа бүтнээр нь, тод гэрэлд харуулж үзнэ үү.</p></div>`;
+  $("card").innerHTML = `<div class="card unknown"><span class="tag">Танигдсангүй</span><h3>Багаж танигдсангүй</h3>
+       <p>${NONE_TEXT} Багажаа бүтнээр нь, тод гэрэлд харуулж үзнэ үү.</p></div>`;
 }
 function showResult(dets) {
   const top = dets.slice(0, 4);
@@ -207,7 +204,7 @@ async function startCam() {
   $("btnCam").textContent = "Камер зогсоох"; setStatus(""); running = true; loop();
 }
 function stopCam() {
-  running = false; cand = { key: null, t: 0 }; lastLoggedKey = null; latest = null; shownKey = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
+  running = false; $("stage").classList.remove("focus"); cand = { key: null, t: 0 }; lastLoggedKey = null; latest = null; shownKey = null; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null;
   $("video").srcObject = null; $("stage").classList.remove("live"); $("btnCam").textContent = "Камер асаах";
   const c = $("overlay"); c.getContext("2d").clearRect(0, 0, c.width, c.height);
 }
@@ -228,26 +225,30 @@ async function loop() {
         const key = cls.kind === "tool" ? "t" + cls.dets[0].cls : cls.kind;
         if (cls.kind === "tool") {
           if (key !== shownKey || performance.now() - shownT > 500) { shownKey = key; shownT = performance.now(); showResult(cls.dets); setStatus(""); }
-        } else if (dwell >= 1000 && key !== shownKey) { shownKey = key; showUnknown(cls.kind, cls.near); setStatus(KIND_LABEL[cls.kind] + "."); }
+        } else if (dwell >= 1000 && key !== shownKey) { shownKey = key; showUnknown(); setStatus(KIND_LABEL[cls.kind] + "."); }
       } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); running = false; break; }
       const dt = performance.now() - t0; if (dt < 60) await sleep(60 - dt);
     } else await sleep(50);
   }
 }
 function renderLoop() {
-  const v = $("video"), c = $("overlay"), ctx = c.getContext("2d");
+  const v = $("video"), c = $("overlay"), ctx = c.getContext("2d"), stage = $("stage");
+  let focusOn = false;
+  const setFocus = on => { if (on !== focusOn) { focusOn = on; stage.classList.toggle("focus", on); } };
   const frame = () => {
-    if (!running) return;
+    if (!running) { setFocus(false); return; }
     requestAnimationFrame(frame);
     if (v.readyState < 2) return;
-    const vw = v.videoWidth, vh = v.videoHeight, W = Math.min(vw, 640), H = Math.round(vh * W / vw);
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (c.width !== vw || c.height !== vh) { c.width = vw; c.height = vh; }
+    ctx.clearRect(0, 0, vw, vh);
     if (latest && latest.kind === "tool" && performance.now() - latestT < 700) {
       const t = latest.dets[0];
       if (!renderBox || renderBox.cls !== t.cls) renderBox = { ...t };
       else for (const k of ["x1", "y1", "x2", "y2", "score"]) renderBox[k] += (t[k] - renderBox[k]) * 0.4;
-      drawBlurred(ctx, v, W, H, true); drawFocused(ctx, v, vw, vh, W, H, renderBox);
-    } else { renderBox = null; ctx.clearRect(0, 0, W, H); }
+      setFocus(true);   // ар талыг CSS-ээр (GPU) бүдгэрүүлнэ, багажийн хэсгийг видеоны анхны нарийвчлалаар тод зурна
+      drawFocused(ctx, v, vw, vh, vw, vh, renderBox);
+    } else { renderBox = null; setFocus(false); }
   };
   requestAnimationFrame(frame);
 }
@@ -260,11 +261,9 @@ async function sendLog(dets, opt = {}) {
     const top = dets[0], t = top ? TOOLS[top.cls] : null, kind = opt.kind || "none";
     const [date, time] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ulaanbaatar", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).split(" ");
-    const near = opt.near && TOOLS[opt.near.cls] ? ` Хамгийн ойр: ${TOOLS[opt.near.cls].name_mn} ${Math.round(opt.near.score * 100)}%.` : "";
-    const payload = { date, time, toolId: t ? t.id : "", toolName: t ? t.name_mn : KIND_LABEL[kind],
-      category: t ? t.category_mn : (kind === "other" ? "Өөр багаж" : "Танигдаагүй"), safety: t ? t.safety : "",
-      source: opt.source || "Вэб (камер)",
-      observation: t ? t.purpose : (kind === "other" ? "Манай 30 багажид ороогүй өөр багаж байж магадгүй." : "Багаж биш эсвэл тод харагдсангүй.") + near };
+    const payload = { date, time, toolId: t ? t.id : "", toolName: t ? t.name_mn : KIND_LABEL.none,
+      category: t ? t.category_mn : "Танигдаагүй", safety: t ? t.safety : "",
+      source: opt.source || "Вэб (камер)", observation: t ? t.purpose : NONE_TEXT };
     if (top) payload.confidence = Math.round(top.score * 100);
     await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(payload) });
   } catch (e) { /* бүртгэл амжилтгүй болсон ч таних ажил үргэлжилнэ */ }
@@ -279,7 +278,7 @@ function trackLog(c) {
   if (key !== cand.key) cand = { key, t: now };
   if (now - cand.t >= LOG_AFTER_MS && key !== lastLoggedKey) {
     lastLoggedKey = key;
-    if (c.kind === "tool") sendLog(c.dets); else sendLog([], { kind: c.kind, near: c.near });
+    if (c.kind === "tool") sendLog(c.dets); else sendLog([]);
   }
   return now - cand.t;
 }
@@ -289,7 +288,7 @@ async function fromFile(file) {
   if (!session) { setStatus("Загвар олдсонгүй тул таних боломжгүй (README-г үзнэ үү).", "warn"); return; }
   stopCam();
   const img = new Image(); img.src = URL.createObjectURL(file); await img.decode();
-  const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight)), W = Math.round(img.naturalWidth * k), H = Math.round(img.naturalHeight * k);
+  const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight)), W = Math.round(img.naturalWidth * k), H = Math.round(img.naturalHeight * k);
   const c = $("overlay"), ctx = c.getContext("2d"); c.width = W; c.height = H;
   $("stage").style.aspectRatio = `${W} / ${H}`; $("stage").classList.add("live");
   ctx.drawImage(img, 0, 0, W, H);
@@ -300,8 +299,8 @@ async function fromFile(file) {
     if (c2.kind === "tool") { drawBlurred(ctx, img, W, H, false); drawFocused(ctx, img, img.naturalWidth, img.naturalHeight, W, H, c2.dets[0]); }
     else { ctx.drawImage(img, 0, 0, W, H); drawUnknownBadge(ctx, W, H, KIND_LABEL[c2.kind]); }
     pinned = null; hist.length = 0;
-    if (c2.kind === "tool") showResult(c2.dets); else showUnknown(c2.kind, c2.near);
-    sendLog(c2.dets, { kind: c2.kind, near: c2.near, source: "Вэб (зураг)" });
+    if (c2.kind === "tool") showResult(c2.dets); else showUnknown();
+    sendLog(c2.dets, { source: "Вэб (зураг)" });
     setStatus(c2.kind === "tool" ? "" : KIND_LABEL[c2.kind] + ".");
   } catch (e) { setStatus("Таних алдаа: " + e.message, "err"); }
   URL.revokeObjectURL(img.src);
